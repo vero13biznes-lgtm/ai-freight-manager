@@ -78,6 +78,10 @@ model Client {
 
   orders      Order[]
   rates       RateHistory[]
+  contacts    Contact[]
+  activities  Activity[]
+  deals       Deal[]
+  tasks       Task[]
 
   @@index([tenantId])
   @@index([tenantId, isActive])
@@ -110,6 +114,10 @@ model Carrier {
   drivers       Driver[]
   orders        Order[]
   rates         RateHistory[]
+  contacts      Contact[]
+  activities    Activity[]
+  deals         Deal[]
+  tasks         Task[]
 
   @@index([tenantId])
   @@index([tenantId, isActive])
@@ -143,6 +151,7 @@ model Vehicle {
 
   driver       Driver?
   orders       Order[]
+  assignments  Assignment[]
 
   @@unique([tenantId, regNumber])
   @@index([tenantId])
@@ -200,6 +209,7 @@ model Driver {
   updatedAt      DateTime @updatedAt
 
   orders         Order[]
+  assignments    Assignment[]
 
   @@index([tenantId])
   @@index([carrierId])
@@ -226,6 +236,8 @@ model Order {
   driver          Driver?      @relation(fields: [driverId], references: [id], onDelete: SetNull)
   dispatcherId    String?
   dispatcher      User?        @relation(fields: [dispatcherId], references: [id], onDelete: SetNull)
+  dealId          String?
+  deal            Deal?        @relation(fields: [dealId], references: [id], onDelete: SetNull)
 
   loadType        LoadType     @default(PALLETS)
   loadDescription String?
@@ -292,6 +304,7 @@ model Order {
   route           Route?
   events          OrderEvent[]
   invoices        Invoice[]
+  deal            Deal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, orderNumber])
   @@index([tenantId])
@@ -548,4 +561,245 @@ model AiUsage {
   @@index([tenantId])
   @@index([tenantId, feature])
   @@index([createdAt])
+}
+
+// ===== CRM: KONTAKTY (osoby kontaktowe u klienta/przewoźnika) =====
+model Contact {
+  id           String       @id @default(cuid())
+  tenantId     String
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  clientId     String?
+  client       Client?      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  carrierId    String?
+  carrier      Carrier?     @relation(fields: [carrierId], references: [id], onDelete: Cascade)
+  firstName    String
+  lastName     String
+  position     String?
+  email        String?
+  phone        String?
+  mobile       String?
+  isPrimary    Boolean      @default(false)
+  department   String?
+  notes        String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  activities   Activity[]
+
+  @@index([tenantId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, carrierId])
+}
+
+// ===== CRM: AKTYWNOŚCI / HISTORIA KONTAKTÓW =====
+model Activity {
+  id          String        @id @default(cuid())
+  tenantId    String
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  type        ActivityType
+  subject     String
+  description String?
+  date        DateTime      @default(now())
+  durationMin Int?
+  outcome     String?       // wynik: interes, odrzucenie, umówiono spotkanie, etc.
+  nextAction  String?       // następny krok
+  nextActionDate DateTime?
+
+  // Relacje - aktywność może dotyczyć klienta LUB przewoźnika LUB kontaktu
+  clientId    String?
+  client      Client?       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  carrierId   String?
+  carrier     Carrier?      @relation(fields: [carrierId], references: [id], onDelete: Cascade)
+  contactId   String?
+  contact     Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  dealId      String?
+  deal        Deal?         @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  taskId      String?
+  task        Task?         @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  userId      String
+  user        User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([tenantId])
+  @@index([tenantId, clientId])
+  @@index([tenantId, carrierId])
+  @@index([tenantId, contactId])
+  @@index([tenantId, dealId])
+  @@index([tenantId, userId])
+  @@index([date])
+}
+
+enum ActivityType {
+  CALL
+  EMAIL
+  MEETING
+  NOTE
+  TASK
+  OFFER_SENT
+  OFFER_VIEWED
+  NEGOTIATION
+  COMPLAINT
+  OTHER
+}
+
+// ===== CRM: PIPELINE OFERT (DEALS) - przed zleceniem =====
+model Deal {
+  id              String      @id @default(cuid())
+  tenantId        String
+  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  dealNumber      String      // np. OFE/2026/00123
+  title           String
+  stage           DealStage   @default(NEW)
+  probability     Int         @default(10) // % szans na zamknięcie
+  value           Float       // wartość oferty
+  currency        Currency    @default(PLN)
+  expectedCloseDate DateTime?
+
+  // Strony
+  clientId        String
+  client          Client      @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  carrierId       String?
+  carrier         Carrier?    @relation(fields: [carrierId], references: [id], onDelete: SetNull)
+
+  // Szczegóły transportu
+  loadType        LoadType?
+  weightKg        Int?
+  palletsCount    Int?
+  pickupCity      String?
+  pickupCountry   String      @default("PL")
+  deliveryCity    String?
+  deliveryCountry String      @default("PL")
+  pickupDate      DateTime?
+  deliveryDate    DateTime?
+
+  // Przydział
+  assignedUserId  String?
+  assignedUser    User?       @relation(fields: [assignedUserId], references: [id], onDelete: SetNull)
+
+  // Konwersja
+  convertedToOrderId String?
+  convertedAt     DateTime?
+  lostReason      String?
+  lostAt          DateTime?
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  activities      Activity[]
+  tasks           Task[]
+
+  @@unique([tenantId, dealNumber])
+  @@index([tenantId])
+  @@index([tenantId, stage])
+  @@index([tenantId, clientId])
+  @@index([tenantId, assignedUserId])
+}
+
+enum DealStage {
+  NEW           // Nowa szansa
+  QUALIFIED     // Skwalifikowana
+  PROPOSAL      // Wysłano ofertę
+  NEGOTIATION   // Negocjacje
+  WON           // Wygrana -> zamówienie
+  LOST          // Przegrana
+}
+
+// ===== CRM: ZADANIA / FOLLOW-UP =====
+model Task {
+  id           String      @id @default(cuid())
+  tenantId     String
+  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  title        String
+  description  String?
+  type         TaskType    @default(CALL)
+  status       TaskStatus  @default(PENDING)
+  priority     Priority    @default(MEDIUM)
+  dueDate      DateTime?
+  completedAt  DateTime?
+
+  // Relacje
+  clientId     String?
+  client       Client?     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  carrierId    String?
+  carrier      Carrier?    @relation(fields: [carrierId], references: [id], onDelete: Cascade)
+  contactId    String?
+  contact      Contact?    @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  dealId       String?
+  deal         Deal?       @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  assigneeId   String
+  assignee     User        @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+  creatorId    String
+  creator      User        @relation(fields: [creatorId], references: [id], onDelete: Restrict)
+
+  activities   Activity[]
+
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([tenantId])
+  @@index([tenantId, assigneeId])
+  @@index([tenantId, status])
+  @@index([tenantId, dueDate])
+  @@index([tenantId, clientId])
+  @@index([tenantId, carrierId])
+  @@index([tenantId, dealId])
+}
+
+enum TaskType {
+  CALL
+  EMAIL
+  MEETING
+  FOLLOW_UP
+  DOCUMENT
+  QUOTE
+  OTHER
+}
+
+enum TaskStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  OVERDUE
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+// ===== PRZYDZIAŁY POJAZDÓW/KIEROWCÓW (z datami) =====
+model Assignment {
+  id          String        @id @default(cuid())
+  tenantId    String
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  vehicleId   String
+  vehicle     Vehicle       @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  driverId    String?
+  driver      Driver?       @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  orderId     String?
+  order       Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  startDate   DateTime
+  endDate     DateTime?
+  status      AssignmentStatus @default(ACTIVE)
+  notes       String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([tenantId])
+  @@index([tenantId, vehicleId])
+  @@index([tenantId, driverId])
+  @@index([tenantId, orderId])
+  @@index([tenantId, status])
+  @@index([startDate, endDate])
+}
+
+enum AssignmentStatus {
+  PLANNED
+  ACTIVE
+  COMPLETED
+  CANCELLED
 }

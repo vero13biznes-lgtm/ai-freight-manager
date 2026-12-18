@@ -205,6 +205,136 @@ class ApiClient {
     })
     return response.data
   }
+
+  // Contacts
+  async getContacts(params?: Record<string, any>) {
+    const response = await this.client.get("/contacts", { params })
+    return response.data
+  }
+
+  async getContact(id: string) {
+    const response = await this.client.get(`/contacts/${id}`)
+    return response.data
+  }
+
+  async createContact(data: any) {
+    const response = await this.client.post("/contacts", data)
+    return response.data
+  }
+
+  async updateContact(id: string, data: any) {
+    const response = await this.client.patch(`/contacts/${id}`, data)
+    return response.data
+  }
+
+  async deleteContact(id: string) {
+    await this.client.delete(`/contacts/${id}`)
+  }
+
+  // Activities
+  async getActivities(params?: Record<string, any>) {
+    const response = await this.client.get("/activities", { params })
+    return response.data
+  }
+
+  async createActivity(data: any) {
+    const response = await this.client.post("/activities", data)
+    return response.data
+  }
+
+  async updateActivity(id: string, data: any) {
+    const response = await this.client.patch(`/activities/${id}`, data)
+    return response.data
+  }
+
+  // Deals
+  async getDeals(params?: Record<string, any>) {
+    const response = await this.client.get("/deals", { params })
+    return response.data
+  }
+
+  async getDealsKanban() {
+    const response = await this.client.get("/deals/kanban")
+    return response.data
+  }
+
+  async getDeal(id: string) {
+    const response = await this.client.get(`/deals/${id}`)
+    return response.data
+  }
+
+  async createDeal(data: any) {
+    const response = await this.client.post("/deals", data)
+    return response.data
+  }
+
+  async updateDeal(id: string, data: any) {
+    const response = await this.client.patch(`/deals/${id}`, data)
+    return response.data
+  }
+
+  async convertDealToOrder(dealId: string) {
+    const response = await this.client.post(`/deals/${dealId}/convert-to-order`)
+    return response.data
+  }
+
+  // Tasks
+  async getTasks(params?: Record<string, any>) {
+    const response = await this.client.get("/tasks", { params })
+    return response.data
+  }
+
+  async getMyTasks(params?: Record<string, any>) {
+    const response = await this.client.get("/tasks/my", { params })
+    return response.data
+  }
+
+  async getTask(id: string) {
+    const response = await this.client.get(`/tasks/${id}`)
+    return response.data
+  }
+
+  async createTask(data: any) {
+    const response = await this.client.post("/tasks", data)
+    return response.data
+  }
+
+  async updateTask(id: string, data: any) {
+    const response = await this.client.patch(`/tasks/${id}`, data)
+    return response.data
+  }
+
+  async completeTask(id: string) {
+    const response = await this.client.post(`/tasks/${id}/complete`)
+    return response.data
+  }
+
+  // Assignments
+  async getAssignments(params?: Record<string, any>) {
+    const response = await this.client.get("/assignments", { params })
+    return response.data
+  }
+
+  async getAssignmentsCalendar(dateFrom: string, dateTo: string) {
+    const response = await this.client.get("/assignments/calendar", {
+      params: { date_from: dateFrom, date_to: dateTo },
+    })
+    return response.data
+  }
+
+  async createAssignment(data: any) {
+    const response = await this.client.post("/assignments", data)
+    return response.data
+  }
+
+  async updateAssignment(id: string, data: any) {
+    const response = await this.client.patch(`/assignments/${id}`, data)
+    return response.data
+  }
+
+  async deleteAssignment(id: string) {
+    await this.client.delete(`/assignments/${id}`)
+  }
 }
 
 export const api = new ApiClient()
