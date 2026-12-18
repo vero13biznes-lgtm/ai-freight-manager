@@ -1,0 +1,551 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ===== TENANT / MULTI-TENANCY =====
+model Tenant {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  settings  Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users     User[]
+  clients   Client[]
+  carriers  Carrier[]
+  vehicles  Vehicle[]
+  drivers   Driver[]
+  orders    Order[]
+  routes    Route[]
+  documents Document[]
+  invoices  Invoice[]
+  aiUsage   AiUsage[]
+  @@index([slug])
+}
+
+// ===== UŻYTKOWNICIE I ROLE =====
+model User {
+  id            String    @id @default(cuid())
+  email         String
+  name          String?
+  passwordHash  String?
+  role          Role      @default(DISPATCHER)
+  tenantId      String
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  lastLoginAt   DateTime?
+
+  @@unique([email, tenantId])
+  @@index([tenantId])
+  @@index([role])
+}
+
+enum Role {
+  OWNER
+  MANAGER
+  DISPATCHER
+  DRIVER
+  ACCOUNTANT
+  VIEWER
+}
+
+// ===== KLIENCI (ZLECAJĄCY) =====
+model Client {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name        String
+  nip         String?
+  address     String?
+  city        String?
+  country     String   @default("PL")
+  contactPerson String?
+  email       String?
+  phone       String?
+  paymentTerms Int     @default(30)
+  creditLimit  Float   @default(0)
+  isActive    Boolean  @default(true)
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  orders      Order[]
+  rates       RateHistory[]
+
+  @@index([tenantId])
+  @@index([tenantId, isActive])
+}
+
+// ===== PRZEWOŹNICY (WYKONUJĄCY) =====
+model Carrier {
+  id            String   @id @default(cuid())
+  tenantId      String
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name          String
+  nip           String?
+  address       String?
+  city          String?
+  country       String   @default("PL")
+  contactPerson String?
+  email         String?
+  phone         String?
+  insuranceNum  String?
+  insuranceExp  DateTime?
+  licences      String[]
+  isVerified    Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  rating        Float    @default(5.0)
+  notes         String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  vehicles      Vehicle[]
+  drivers       Driver[]
+  orders        Order[]
+  rates         RateHistory[]
+
+  @@index([tenantId])
+  @@index([tenantId, isActive])
+}
+
+// ===== POJAZDY =====
+model Vehicle {
+  id           String       @id @default(cuid())
+  tenantId     String
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  carrierId    String?
+  carrier      Carrier?     @relation(fields: [carrierId], references: [id], onDelete: SetNull)
+  regNumber    String
+  vin          String?
+  brand        String?
+  model        String?
+  year         Int?
+  type         VehicleType  @default(TRUCK_1360)
+  capacityKg   Int?
+  capacityM3   Int?
+  capacityLdm  Int?
+  fuelType     FuelType     @default(DIESEL)
+  avgConsumption Float?     @default(28.0)
+  gpsDeviceId  String?
+  isOwn        Boolean      @default(false)
+  isActive     Boolean      @default(true)
+  nextInspection DateTime?
+  nextTachoCalib DateTime?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  driver       Driver?
+  orders       Order[]
+
+  @@unique([tenantId, regNumber])
+  @@index([tenantId])
+  @@index([carrierId])
+  @@index([isActive])
+}
+
+enum VehicleType {
+  TRUCK_1360
+  TRUCK_MEGA
+  TRUCK_REEFER
+  TRUCK_TAUTLINER
+  TRUCK_FLATBED
+  TRUCK_CONTAINER
+  VAN_35T
+  VAN_75T
+  OTHER
+}
+
+enum FuelType {
+  DIESEL
+  LNG
+  CNG
+  ELECTRIC
+  HYBRID
+}
+
+// ===== KIEROWCY =====
+model Driver {
+  id             String   @id @default(cuid())
+  tenantId       String
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  carrierId      String?
+  carrier        Carrier? @relation(fields: [carrierId], references: [id], onDelete: SetNull)
+  vehicleId      String?
+  vehicle        Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  firstName      String
+  lastName       String
+  phone          String?
+  email          String?
+  licenceNum     String?
+  licenceExp     DateTime?
+  cardNum        String?
+  cardExp        DateTime?
+  adrCert        Boolean  @default(false)
+  adrExp         DateTime?
+  isAvailable    Boolean  @default(true)
+  availableFrom  DateTime?
+  availableTo    DateTime?
+  currentLat     Float?
+  currentLng     Float?
+  lastLocationAt DateTime?
+  notes          String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  orders         Order[]
+
+  @@index([tenantId])
+  @@index([carrierId])
+  @@index([vehicleId])
+  @@index([isAvailable])
+}
+
+// ===== ZLECENIA (ORDERS) =====
+model Order {
+  id              String       @id @default(cuid())
+  tenantId        String
+  tenant          Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orderNumber     String
+  status          OrderStatus  @default(NEW)
+  source          OrderSource  @default(MANUAL)
+
+  clientId        String
+  client          Client       @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  carrierId       String?
+  carrier         Carrier?     @relation(fields: [carrierId], references: [id], onDelete: SetNull)
+  vehicleId       String?
+  vehicle         Vehicle?     @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  driverId        String?
+  driver          Driver?      @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  dispatcherId    String?
+  dispatcher      User?        @relation(fields: [dispatcherId], references: [id], onDelete: SetNull)
+
+  loadType        LoadType     @default(PALLETS)
+  loadDescription String?
+  weightKg        Int?
+  volumeM3        Float?
+  ldm             Int?
+  palletsCount    Int?
+  tempMin         Int?
+  tempMax         Int?
+  adrClass        String?
+  hazardous       Boolean      @default(false)
+
+  pickupAddress   String
+  pickupCity      String
+  pickupCountry   String       @default("PL")
+  pickupLat       Float?
+  pickupLng       Float?
+  pickupDate      DateTime
+  pickupTimeFrom  String?
+  pickupTimeTo    String?
+  pickupContact   String?
+  pickupPhone     String?
+
+  deliveryAddress String
+  deliveryCity    String
+  deliveryCountry String       @default("PL")
+  deliveryLat     Float?
+  deliveryLng     Float?
+  deliveryDate    DateTime
+  deliveryTimeFrom String?
+  deliveryTimeTo  String?
+  deliveryContact String?
+  deliveryPhone   String?
+
+  waypoints       Json         @default("[]")
+
+  clientRate      Float
+  clientCurrency  Currency     @default(PLN)
+  carrierRate     Float?
+  carrierCurrency Currency     @default(PLN)
+  fuelCost        Float?
+  tollCost        Float?
+  emptyKm         Int?
+  totalDistanceKm Int?
+  estimatedDuration Int?
+  marginAmount    Float?
+  marginPercent   Float?
+
+  aiRecommended   Boolean      @default(false)
+  aiReasoning     String?
+  aiModel         String?
+  aiTokensUsed    Int?
+
+  confirmedAt     DateTime?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  cancelledAt     DateTime?
+  cancelReason    String?
+
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  documents       Document[]
+  route           Route?
+  events          OrderEvent[]
+  invoices        Invoice[]
+
+  @@unique([tenantId, orderNumber])
+  @@index([tenantId])
+  @@index([tenantId, status])
+  @@index([tenantId, clientId])
+  @@index([tenantId, carrierId])
+  @@index([tenantId, pickupDate])
+  @@index([tenantId, deliveryDate])
+}
+
+enum OrderStatus {
+  NEW
+  QUOTING
+  OFFERED
+  ACCEPTED
+  ASSIGNED
+  LOADING
+  IN_TRANSIT
+  UNLOADING
+  DELIVERED
+  COMPLETED
+  CANCELLED
+  DISPUTED
+}
+
+enum OrderSource {
+  MANUAL
+  EMAIL_PARSED
+  FREIGHT_EXCHANGE
+  CLIENT_PORTAL
+  AI_FOUND
+  RETURN_LOAD
+}
+
+enum LoadType {
+  PALLETS
+  FTL
+  LTL
+  CONTAINER
+  BULK
+  REEFER
+  ADR
+  OTHER
+}
+
+enum Currency {
+  PLN
+  EUR
+  USD
+  GBP
+}
+
+// ===== HISTORIA STAWEK =====
+model RateHistory {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  clientId    String?
+  client      Client?  @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  carrierId   String?
+  carrier     Carrier? @relation(fields: [carrierId], references: [id], onDelete: SetNull)
+  routeFrom   String
+  routeTo     String
+  vehicleType VehicleType
+  rate        Float
+  currency    Currency @default(PLN)
+  distanceKm  Int?
+  date        DateTime
+  source      String   @default("MANUAL")
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([tenantId, routeFrom, routeTo])
+  @@index([tenantId, clientId])
+  @@index([tenantId, carrierId])
+}
+
+// ===== TRASY =====
+model Route {
+  id              String   @id @default(cuid())
+  tenantId        String
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orderId         String   @unique
+  order           Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  geometry        Json
+  distanceKm      Float
+  durationMin     Int
+  fuelCost        Float?
+  tollCost        Float?
+  tollDetails     Json?
+  restrictions    Json?
+  waypoints       Json
+  alternativeCount Int     @default(0)
+  isPrimary       Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([tenantId])
+}
+
+// ===== DOKUMENTY =====
+model Document {
+  id           String        @id @default(cuid())
+  tenantId     String
+  tenant       Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orderId      String?
+  order        Order?        @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  type         DocumentType
+  fileName     String
+  fileUrl      String
+  fileSize     Int?
+  mimeType     String?
+  status       DocStatus     @default(PENDING)
+  extractedData Json?
+  uploadedById String?
+  uploadedBy   User?         @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([tenantId])
+  @@index([tenantId, orderId])
+  @@index([tenantId, type])
+}
+
+enum DocumentType {
+  CMR
+  ORDER_CONFIRMATION
+  DELIVERY_NOTE
+  INVOICE
+  CARRIER_CONTRACT
+  INSURANCE
+  LICENCE
+  DRIVER_LICENCE
+  VEHICLE_REG
+  TACHOGRAM
+  PHOTO_LOADING
+  PHOTO_UNLOADING
+  PHOTO_DAMAGE
+  OTHER
+}
+
+enum DocStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  REJECTED
+  ARCHIVED
+}
+
+// ===== FAKTURY =====
+model Invoice {
+  id           String       @id @default(cuid())
+  tenantId     String
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orderId      String
+  order        Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  number       String
+  type         InvoiceType  @default(SALES)
+  status       InvoiceStatus @default(DRAFT)
+  amountNet    Float
+  amountVat    Float
+  amountGross  Float
+  currency     Currency     @default(PLN)
+  issueDate    DateTime
+  dueDate      DateTime
+  paidDate     DateTime?
+  ksefNumber   String?
+  ksefStatus   String?
+  pdfUrl       String?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@unique([tenantId, number])
+  @@index([tenantId])
+  @@index([tenantId, orderId])
+  @@index([tenantId, status])
+}
+
+enum InvoiceType {
+  SALES
+  PURCHASE
+  CORRECTION
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  SENT
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+// ===== ZDARZENIA ZLECENIA =====
+model OrderEvent {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orderId     String
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  type        EventType
+  description String
+  data        Json?
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  aiGenerated Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([tenantId, orderId])
+  @@index([createdAt])
+}
+
+enum EventType {
+  CREATED
+  STATUS_CHANGED
+  CARRIER_ASSIGNED
+  VEHICLE_ASSIGNED
+  DRIVER_ASSIGNED
+  ROUTE_CALCULATED
+  MARGIN_CALCULATED
+  DOCUMENT_ADDED
+  DOCUMENT_VERIFIED
+  MESSAGE_SENT
+  DELAY_REPORTED
+  ISSUE_DETECTED
+  AI_RECOMMENDATION
+  AI_ACTION
+  INVOICE_CREATED
+  PAYMENT_RECEIVED
+  CANCELLED
+  NOTE_ADDED
+}
+
+// ===== UŻYCIE AI =====
+model AiUsage {
+  id          String   @id @default(cuid())
+  tenantId    String
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  feature     String
+  model       String
+  provider    String
+  tokensIn    Int
+  tokensOut   Int
+  costUsd     Float    @default(0)
+  durationMs  Int
+  success     Boolean  @default(true)
+  error       String?
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId])
+  @@index([tenantId, feature])
+  @@index([createdAt])
+}
